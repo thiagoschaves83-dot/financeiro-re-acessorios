@@ -254,6 +254,58 @@ def compra_detalhe(compra_id):
     )
 
 
+@app.route("/compras/<int:compra_id>/acrescentar", methods=["GET", "POST"])
+def acrescentar_produto(compra_id):
+    """Cliente levou mais uma peça antes de quitar: junta na compra que já está
+    rolando e redivide o que falta, em vez de abrir um segundo carnê pra mesma pessoa."""
+    conn = db.get_conn()
+    compra = db.buscar_compra(conn, compra_id)
+    if not compra:
+        conn.close()
+        flash("Essa compra não existe mais — pode ter sido excluída.", "erro")
+        return redirect(url_for("vendas"))
+
+    if request.method == "POST":
+        descricao_item = request.form.get("item_descricao", "").strip()
+        if not descricao_item:
+            conn.close()
+            flash("Escolha ou digite o produto que está sendo acrescentado.", "erro")
+            return redirect(url_for("acrescentar_produto", compra_id=compra_id))
+        try:
+            valor_item = float(request.form.get("item_valor", "0").replace(",", "."))
+        except ValueError:
+            valor_item = 0
+        if valor_item <= 0:
+            conn.close()
+            flash("Informe o valor do produto que está sendo acrescentado.", "erro")
+            return redirect(url_for("acrescentar_produto", compra_id=compra_id))
+        datas_parcelas = [d for d in request.form.getlist("data_parcela") if d]
+        valores_parcelas = [
+            float(v.replace(",", ".")) if v.strip() else None
+            for v in request.form.getlist("valor_parcela")
+        ]
+        resultado = db.acrescentar_produto(
+            conn, compra_id, descricao_item, valor_item, datas_parcelas, valores_parcelas
+        )
+        conn.close()
+        total_br = f"{resultado['novo_total']:.2f}".replace(".", ",")
+        flash(
+            f"{descricao_item} acrescentado — a compra agora é R$ {total_br} "
+            "e o carnê foi refeito com o que falta.",
+            "ok",
+        )
+        return redirect(url_for("compra_detalhe", compra_id=compra_id))
+
+    saldo, pago = db.saldo_compra(conn, compra)
+    produtos = db.listar_produtos(conn)
+    cliente = db.buscar_cliente(conn, compra["cliente_id"])
+    conn.close()
+    return render_template(
+        "acrescentar_produto.html",
+        compra=compra, cliente=cliente, produtos=produtos, saldo=saldo, pago=pago,
+    )
+
+
 @app.route("/compras/<int:compra_id>/editar", methods=["GET", "POST"])
 def editar_compra(compra_id):
     conn = db.get_conn()

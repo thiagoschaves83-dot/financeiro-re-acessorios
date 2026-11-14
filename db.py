@@ -492,6 +492,54 @@ def itens_compra_para_exibir(conn, compra):
     return itens
 
 
+def acrescentar_produto(conn, compra_id, descricao_item, valor_item, datas_parcelas, valores_parcelas=None):
+    """Cliente voltou e levou mais uma peça antes de quitar o carnê: em vez de abrir
+    uma segunda venda (e mandar dois carnês pra mesma pessoa), o produto entra na
+    compra que já está rolando e o que falta é redividido num carnê só.
+
+    O que já foi pago continua valendo — as parcelas novas dividem só
+    (valor_total + item) - pago. Fica registrado no histórico da compra."""
+    compra = buscar_compra(conn, compra_id)
+    descricao_item = (descricao_item or "").strip()
+    valor_item = round(float(valor_item or 0), 2)
+    novo_total = round(compra["valor_total"] + valor_item, 2)
+
+    # Só mantém a lista de itens se ela ainda estava íntegra; se a descrição foi
+    # editada na mão, a lista já não vale (mesma regra do itens_compra_para_exibir)
+    # e insistir nela mostraria preço errado no carnê.
+    itens = itens_compra_para_exibir(conn, compra)
+    if itens:
+        conn.execute(
+            "INSERT INTO itens_compra (compra_id, descricao, valor) VALUES (?, ?, ?)",
+            (compra_id, descricao_item, valor_item),
+        )
+        nova_descricao = "; ".join([i["descricao"] for i in itens] + [descricao_item])
+    else:
+        conn.execute("DELETE FROM itens_compra WHERE compra_id = ?", (compra_id,))
+        nova_descricao = f"{compra['descricao']}; {descricao_item}".strip("; ")
+
+    conn.execute(
+        "UPDATE compras SET valor_total = ?, descricao = ? WHERE id = ?",
+        (novo_total, nova_descricao, compra_id),
+    )
+    conn.execute(
+        "INSERT INTO historico_edicoes (compra_id, campo, valor_antigo, valor_novo, data) VALUES (?, ?, ?, ?, ?)",
+        (compra_id, "produto_acrescentado",
+         f"R$ {compra['valor_total']:.2f}",
+         f"+ {descricao_item} (R$ {valor_item:.2f}) = R$ {novo_total:.2f}", hoje()),
+    )
+    conn.commit()
+
+    # `datas_parcelas` são as parcelas NOVAS — as que o cliente ainda vai pagar.
+    # As que ele já quitou precisam continuar na grade, senão o pagamento antigo
+    # ocuparia uma das novas e o Thiago veria 3 parcelas onde pediu 4.
+    pagas = [p for p in parcelas_com_status(conn, compra_id) if p["paga"]]
+    datas_final = [p["vencimento"] for p in pagas] + list(datas_parcelas)
+    valores_final = [p["valor_previsto"] for p in pagas] + list(valores_parcelas or [None] * len(datas_parcelas))
+    redefinir_parcelas(conn, compra_id, datas_final, valores_final)
+    return {"novo_total": novo_total, "descricao": nova_descricao, "parcelas_mantidas": len(pagas)}
+
+
 def parcelas_com_status(conn, compra_id):
     """Marca cada parcela como paga e mostra o valor certo pra cada uma — como os
     pagamentos não são amarrados a uma parcela específica (o Thiago só registra "paguei

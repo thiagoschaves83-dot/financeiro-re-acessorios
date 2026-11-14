@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block titulo %}Acrescentar produto — Financeiro{% endblock %}
+{% block conteudo %}
+<p><a href="{{ url_for('compra_detalhe', compra_id=compra.id) }}">← voltar pra compra</a></p>
+<h2>Acrescentar produto</h2>
+<p style="color:#777; font-size:0.9rem;">
+  {{ cliente.nome }} levou mais uma peça antes de quitar. O produto entra nesta mesma compra
+  e o que falta é redividido — ela recebe um carnê só, não dois.
+</p>
+
+<div class="card">
+  <h3 style="margin-top:0;">Como está hoje</h3>
+  <p>
+    {{ compra.descricao }}<br>
+    Valor da compra: <strong>R$ {{ compra.valor_total | moeda_br }}</strong>
+    &nbsp;·&nbsp; Já pago: <strong>R$ {{ pago | moeda_br }}</strong>
+    &nbsp;·&nbsp; Falta: <strong class="atraso">R$ {{ saldo | moeda_br }}</strong>
+  </p>
+</div>
+
+<div class="card">
+  <form method="post" id="form-acrescentar">
+    <label>Produto que está sendo acrescentado</label>
+    <div class="campo-autocomplete" style="width:400px;">
+      <input type="text" id="campo-produto-acr" autocomplete="off" style="width:400px"
+             placeholder="Busque por nome, código ou marca do catálogo (sem acento já acha), ou digite livre">
+      <div class="autocomplete-dropdown" id="dropdown-produto-acr"></div>
+    </div>
+    <input type="hidden" name="item_descricao" id="campo-descricao-acr" required>
+    <div style="margin:4px 0 0;">
+      <button type="button" id="btn-toggle-produto-novo-acr" class="btn btn-secundario"
+              style="font-size:0.8rem; padding:5px 10px;">Não achei o produto — cadastrar novo</button>
+    </div>
+    <div id="form-produto-novo-acr" style="display:none; background:var(--fundo); border-radius:8px; padding:12px; margin-top:8px;">
+      <label>Código (opcional — se deixar em branco, geramos um)</label>
+      <input type="text" id="produto-novo-codigo-acr" style="width:160px" placeholder="ex.: AD010">
+      <label>Nome do produto</label>
+      <input type="text" id="produto-novo-nome-acr" style="width:300px">
+      <label>Marca</label>
+      <input type="text" id="produto-novo-marca-acr" style="width:200px">
+      <label>Preço de venda (R$)</label>
+      <input type="text" id="produto-novo-preco-acr" style="width:120px" placeholder="300,00">
+      <div style="margin-top:10px;">
+        <button type="button" class="btn" id="btn-salvar-produto-novo-acr">Salvar produto</button>
+        <span id="msg-produto-novo-acr" style="font-size:0.85rem; margin-left:10px;"></span>
+      </div>
+    </div>
+
+    <label>Valor deste produto (R$)</label>
+    <input type="text" name="item_valor" id="campo-valor-item" required style="width:140px" placeholder="300,00">
+
+    <div class="card" style="background:var(--fundo); margin:14px 0;">
+      <p style="margin:0; font-size:0.9rem;">
+        Novo total da compra: <strong id="previa-total">R$ {{ compra.valor_total | moeda_br }}</strong><br>
+        <span style="color:#777;">Vai ser dividido:</span>
+        <strong id="previa-saldo">R$ {{ saldo | moeda_br }}</strong>
+        <span style="color:#777; font-size:0.85rem;">(o que ela já pagou continua valendo)</span>
+      </p>
+    </div>
+
+    <label>Em quantas parcelas dividir o que falta</label>
+    <input type="number" id="num-parcelas-acr" value="{{ 2 if saldo > 0 else 1 }}" min="1" style="width:80px"
+           oninput="gerarCaixinhasParcelas('num-parcelas-acr', 'caixinhas-parcelas-acr', 'campo-base-divisao', null)">
+    <input type="hidden" id="campo-base-divisao" value="{{ '%.2f'|format(saldo) }}">
+    <p style="font-size:0.85rem; color:#888;">
+      Conta só as parcelas novas — a que ela já pagou fica no carnê do jeito que está.
+    </p>
+
+    <div id="caixinhas-parcelas-acr" style="display:flex; flex-direction:column; gap:10px; margin-top:6px;"></div>
+
+    <button class="btn" type="submit" style="margin-top:14px;">➕ Acrescentar e refazer o carnê</button>
+  </form>
+</div>
+
+<script>
+const PRODUTOS_ACR = [
+  {% for p in produtos %}
+  { codigo: {{ p.codigo | tojson }}, nome: {{ p.nome | tojson }}, marca: {{ p.marca | tojson }},
+    numeracao: {{ p.numeracao | tojson }}, preco_venda: {{ p.preco_venda | tojson }} },
+  {% endfor %}
+];
+inicializarSeletorProduto({
+  produto: 'campo-produto-acr',
+  dropdown: 'dropdown-produto-acr',
+  itens: PRODUTOS_ACR,
+  descricao: 'campo-descricao-acr',
+  valor: 'campo-valor-item',
+  toggleNovo: 'btn-toggle-produto-novo-acr',
+  formNovo: 'form-produto-novo-acr',
+  codigoNovo: 'produto-novo-codigo-acr',
+  nomeNovo: 'produto-novo-nome-acr',
+  marcaNovo: 'produto-novo-marca-acr',
+  precoNovo: 'produto-novo-preco-acr',
+  salvarNovo: 'btn-salvar-produto-novo-acr',
+  msgNovo: 'msg-produto-novo-acr',
+});
+
+// O campo de busca aceita texto livre: se o Thiago digitou e não escolheu nada do
+// catálogo, vale o que ele digitou — senão o produto iria sem nome pro carnê.
+document.getElementById('form-acrescentar').addEventListener('submit', (e) => {
+  const desc = document.getElementById('campo-descricao-acr');
+  const busca = document.getElementById('campo-produto-acr');
+  if (!desc.value.trim()) desc.value = busca.value.trim();
+  if (!desc.value.trim()) {
+    e.preventDefault();
+    alert('Escolha ou digite o produto que está sendo acrescentado.');
+  }
+});
+
+const SALDO_ATUAL = {{ saldo }};
+const TOTAL_ATUAL = {{ compra.valor_total }};
+
+function _num(txt) { return parseFloat((txt || '0').replace(',', '.')) || 0; }
+function _br(v) { return 'R$ ' + v.toFixed(2).replace('.', ','); }
+
+// Mostra na hora quanto a compra vira e quanto entra na divisão, pro Thiago
+// conferir antes de salvar em vez de descobrir depois que o carnê saiu errado.
+function atualizarPrevia() {
+  const add = _num(document.getElementById('campo-valor-item').value);
+  const novoSaldo = SALDO_ATUAL + add;
+  document.getElementById('previa-total').textContent = _br(TOTAL_ATUAL + add);
+  document.getElementById('previa-saldo').textContent = _br(novoSaldo);
+  document.getElementById('campo-base-divisao').value = novoSaldo.toFixed(2);
+  atualizarValoresParcelas('caixinhas-parcelas-acr', 'campo-base-divisao', null);
+}
+document.getElementById('campo-valor-item').addEventListener('input', atualizarPrevia);
+
+gerarCaixinhasParcelas('num-parcelas-acr', 'caixinhas-parcelas-acr', 'campo-base-divisao', null);
+atualizarPrevia();
+</script>
+{% endblock %}

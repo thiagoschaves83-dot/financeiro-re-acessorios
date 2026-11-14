@@ -19,8 +19,15 @@
     &nbsp;·&nbsp; Saldo: <strong class="{{ 'saldo-zero' if saldo <= 0 else 'atraso' }}">R$ {{ saldo | moeda_br }}</strong>
   </p>
   <a class="btn btn-secundario" href="{{ url_for('editar_compra', compra_id=compra.id) }}">✏️ Editar compra</a>
+  {% if saldo > 0 %}
+  <a class="btn" href="{{ url_for('acrescentar_produto', compra_id=compra.id) }}">➕ Acrescentar produto</a>
+  {% endif %}
   <p style="font-size:0.82rem; color:#888; margin-top:8px;">
     Pode editar produto e valor a qualquer momento, mesmo com pagamento já lançado — o saldo recalcula sozinho.
+    {% if saldo > 0 %}
+    Se o cliente levou mais uma peça antes de quitar, use <strong>Acrescentar produto</strong>: entra nesta mesma
+    compra e o que falta é redividido num carnê só.
+    {% endif %}
   </p>
   {% if pago == 0 %}
   <form class="inline" method="post" action="{{ url_for('excluir_compra', compra_id=compra.id) }}"

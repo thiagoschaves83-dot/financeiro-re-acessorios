@@ -12,3 +12,4 @@ __pycache__/
 
 # Arquivo local do Windows
 Thumbs.db
+backups_servidor/

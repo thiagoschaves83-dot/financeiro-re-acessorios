@@ -34,6 +34,18 @@ if (Test-Path $dbPath) {
     Write-Host "Backup criado: dados_$carimbo.db" -ForegroundColor DarkGray
 }
 
+# Atualiza o catalogo de produtos automaticamente antes de abrir o app.
+# Nao pode travar a inicializacao: se der qualquer erro, so avisa e segue.
+try {
+    Write-Host "Atualizando catalogo de produtos..." -ForegroundColor DarkGray
+    & $pythonExe (Join-Path $root "importar_catalogo.py")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "importar_catalogo.py terminou com codigo $LASTEXITCODE - o app vai abrir mesmo assim."
+    }
+} catch {
+    Write-Warning "Falha ao atualizar o catalogo de produtos: $($_.Exception.Message) - o app vai abrir mesmo assim."
+}
+
 Write-Host ""
 Write-Host "  RE ACESSORIOS - FINANCEIRO" -ForegroundColor Magenta
 Write-Host "  ------------------------------------" -ForegroundColor Magenta

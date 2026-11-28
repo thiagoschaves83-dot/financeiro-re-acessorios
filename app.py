@@ -51,7 +51,7 @@ def data_br(valor):
 def exigir_login():
     # sincronizar_catalogo não usa sessão: é o deploy do site chamando de fora,
     # autenticado pelo próprio token (ver a rota).
-    rotas_livres = {"login", "definir_senha", "static", "sincronizar_catalogo"}
+    rotas_livres = {"login", "definir_senha", "static", "sincronizar_catalogo", "backup_automatico"}
     if request.endpoint in rotas_livres:
         return
     if not auth.senha_definida():
@@ -113,6 +113,36 @@ def backup():
 
     nome = f"backup_financeiro_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
     return send_file(db.DB_PATH, as_attachment=True, download_name=nome)
+
+
+@app.route("/backup-automatico")
+def backup_automatico():
+    """Mesma coisa que o /backup, mas pra rotina automática: entra por token em vez
+    de sessão logada, porque tarefa agendada não clica em botão nem digita senha.
+
+    Usa o backup do próprio SQLite em vez de copiar o arquivo cru: se alguém estiver
+    gravando uma venda no exato segundo da cópia, o arquivo cru sai pela metade e o
+    backup não presta — e o pior tipo de backup é o que só falha na hora de usar.
+    """
+    import sqlite3
+    import tempfile
+    from datetime import datetime
+
+    esperado = os.environ.get("CATALOGO_SYNC_TOKEN", "")
+    enviado = request.headers.get("X-Catalogo-Token", "")
+    if not esperado or not hmac.compare_digest(esperado, enviado):
+        return {"ok": False, "erro": "nao autorizado"}, 401
+
+    destino = os.path.join(tempfile.gettempdir(), "backup_financeiro_tmp.db")
+    origem = sqlite3.connect(db.DB_PATH)
+    copia = sqlite3.connect(destino)
+    with copia:
+        origem.backup(copia)
+    copia.close()
+    origem.close()
+
+    nome = f"backup_financeiro_{datetime.now().strftime('%Y%m%d_%H%M')}.db"
+    return send_file(destino, as_attachment=True, download_name=nome)
 
 
 @app.route("/")

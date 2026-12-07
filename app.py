@@ -115,6 +115,51 @@ def backup():
     return send_file(db.DB_PATH, as_attachment=True, download_name=nome)
 
 
+def _backup_do_servidor_se_passou_o_dia():
+    """Cópia diária do banco dentro do próprio servidor.
+
+    O plano gratuito do PythonAnywhere NÃO tem tarefa agendada (só conta paga), então
+    não dá pra programar isso pra uma hora fixa. A saída é pegar carona no primeiro
+    acesso do dia: o app é usado todos os dias, e a conferência é um `stat` num arquivo
+    marcador — não pesa em nada.
+
+    Protege contra erro de operação (apagar uma venda, um cliente, um carnê sem querer),
+    que é o risco mais comum. Perder a conta inteira é coberto pelo outro backup, o que
+    desce pro Q: todo dia às 9h. Um não substitui o outro.
+
+    Nunca derruba uma página: se falhar, falha quieto e o backup do PC continua valendo.
+    """
+    import sqlite3
+    from datetime import datetime
+
+    try:
+        pasta = os.path.join(os.path.dirname(os.path.abspath(db.DB_PATH)), "backups_servidor")
+        os.makedirs(pasta, exist_ok=True)
+        hoje = datetime.now().strftime("%Y%m%d")
+        destino = os.path.join(pasta, f"dados_{hoje}.db")
+        if os.path.exists(destino):
+            return
+
+        origem = sqlite3.connect(db.DB_PATH)
+        copia = sqlite3.connect(destino)
+        with copia:
+            origem.backup(copia)
+        copia.close()
+        origem.close()
+
+        # Guarda 30 dias e vai apagando os mais velhos, pra não estourar os 512 MB.
+        antigos = sorted(f for f in os.listdir(pasta) if f.startswith("dados_") and f.endswith(".db"))
+        for velho in antigos[:-30]:
+            os.remove(os.path.join(pasta, velho))
+    except Exception:
+        pass
+
+
+@app.before_request
+def _rotina_de_backup():
+    _backup_do_servidor_se_passou_o_dia()
+
+
 @app.route("/backup-automatico")
 def backup_automatico():
     """Mesma coisa que o /backup, mas pra rotina automática: entra por token em vez
